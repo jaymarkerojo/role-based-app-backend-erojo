@@ -1,141 +1,179 @@
-let currentUser = null;
+document.addEventListener("DOMContentLoaded", () => {
 
-// =========================
-// PAGE NAVIGATION FIX
-// =========================
-function showPage(hash) {
-  const sections = document.querySelectorAll('.page-section');
+    const API_URL = "http://localhost:3000/api";
 
-  sections.forEach(section => {
-    section.classList.add('d-none');
-  });
+    let currentUser = null;
 
-  const active = document.querySelector(hash);
-  if (active) {
-    active.classList.remove('d-none');
-  }
-}
+    // =========================
+    // SAFE TOKEN GETTER
+    // =========================
+    function getToken() {
+        return localStorage.getItem("token");
+    }
 
-// Run on load
-window.addEventListener('load', () => {
-  showPage(window.location.hash || '#home');
-});
+    // =========================
+    // SET AUTH STATE
+    // =========================
+    function setAuthState(user) {
+        currentUser = user;
 
-// Run when hash changes
-window.addEventListener('hashchange', () => {
-  showPage(window.location.hash);
-});
+        const usernameEl = document.getElementById("username");
 
+        if (user) {
+            document.body.classList.add("authenticated");
+            document.body.classList.remove("not-authenticated");
 
-// =========================
-// MAIN APP LOGIC
-// =========================
-document.addEventListener('DOMContentLoaded', () => {
+            if (usernameEl) {
+                usernameEl.innerText = user.firstName;
+            }
+        } else {
+            document.body.classList.remove("authenticated");
+            document.body.classList.add("not-authenticated");
 
-  const loginForm = document.getElementById('loginForm');
-  const registerForm = document.getElementById('registerForm');
-  const logoutBtn = document.getElementById('logoutBtn');
+            if (usernameEl) {
+                usernameEl.innerText = "User";
+            }
+        }
+    }
 
-  // =========================
-  // REGISTER (BACKEND)
-  // =========================
-  if (registerForm) {
-    registerForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
+    // =========================
+    // LOGIN
+    // =========================
+    document.getElementById("loginForm")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
 
-      const email = document.getElementById('email').value.trim().toLowerCase();
-      const password = document.getElementById('password').value;
-
-      try {
-        const res = await fetch('http://localhost:3000/api/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: email,
-            password: password,
-            role: 'User'
-          })
-        });
-
-        const data = await res.json();
-        alert(data.message);
-
-        // redirect to login
-        window.location.hash = "#login";
-
-      } catch {
-        alert('Server error');
-      }
-    });
-  }
-
-  // =========================
-  // LOGIN (BACKEND)
-  // =========================
-  if (loginForm) {
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-
-      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
-      const password = document.getElementById('loginPassword').value;
-
-      try {
-        const res = await fetch('http://localhost:3000/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: email,
-            password: password
-          })
+        const res = await fetch(`${API_URL}/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                email: document.getElementById("loginEmail").value,
+                password: document.getElementById("loginPassword").value
+            })
         });
 
         const data = await res.json();
 
         if (!data.token) {
-          alert(data.message);
-          return;
+            alert(data.message);
+            return;
         }
 
-        // SAVE TOKEN
-        sessionStorage.setItem('token', data.token);
+        localStorage.setItem("token", data.token);
 
-        currentUser = {
-          email,
-          role: data.role
-        };
+        setAuthState(data);
 
-        alert('Login successful!');
+        window.location.hash = "#profile";
+    });
 
-        // OPTIONAL: TEST ADMIN ROUTE
-        const adminRes = await fetch('http://localhost:3000/api/admin', {
-          headers: {
-            Authorization: 'Bearer ' + data.token
-          }
+    // =========================
+    // AUTO LOGIN
+    // =========================
+    async function autoLogin() {
+        const token = getToken();
+
+        if (!token) {
+            setAuthState(null);
+            return;
+        }
+
+        const res = await fetch(`${API_URL}/profile`, {
+            headers: {
+                Authorization: token
+            }
         });
 
-        const adminData = await adminRes.json();
-        console.log("Admin test:", adminData);
+        if (!res.ok) {
+            localStorage.removeItem("token");
+            setAuthState(null);
+            return;
+        }
 
-        // redirect to home
+        const user = await res.json();
+        setAuthState(user);
+    }
+
+    // =========================
+    // LOAD PROFILE
+    // =========================
+    async function loadProfile() {
+        const token = getToken();
+
+        const res = await fetch(`${API_URL}/profile`, {
+            headers: {
+                Authorization: token
+            }
+        });
+
+        if (!res.ok) {
+            logout();
+            return;
+        }
+
+        const user = await res.json();
+
+        document.getElementById("profileName").innerText =
+            `${user.firstName} ${user.lastName}`;
+        document.getElementById("profileEmail").innerText = user.email;
+        document.getElementById("profileRole").innerText = user.role;
+
+        setAuthState(user);
+    }
+
+    // =========================
+    // LOGOUT
+    // =========================
+    document.getElementById("logoutBtn")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        logout();
+    });
+
+    function logout() {
+        localStorage.removeItem("token");
+        setAuthState(null);
         window.location.hash = "#home";
+    }
 
-      } catch {
-        alert('Server error');
-      }
-    });
-  }
+    // =========================
+    // ADMIN TEST (SAFE)
+    // =========================
+    window.testAdmin = async function () {
 
-  // =========================
-  // LOGOUT
-  // =========================
-  if (logoutBtn) {
-    logoutBtn.addEventListener('click', () => {
-      sessionStorage.removeItem('token');
-      currentUser = null;
-      alert('Logged out');
+        const token = getToken();
 
-      window.location.hash = "#login";
-    });
-  }
+        if (!token) {
+            alert("No token found. Please login first.");
+            return;
+        }
 
+        const res = await fetch(`${API_URL}/admin-test`, {
+            headers: {
+                Authorization: token
+            }
+        });
+
+        const data = await res.json();
+        console.log("ADMIN TEST:", data);
+        alert(JSON.stringify(data));
+    };
+
+    // =========================
+    // ROUTING
+    // =========================
+    function handleRouting() {
+        const hash = window.location.hash || "#home";
+
+        document.querySelectorAll(".page-section")
+            .forEach(s => s.classList.add("d-none"));
+
+        const page = hash.replace("#", "");
+        document.getElementById(page)?.classList.remove("d-none");
+
+        if (page === "profile") loadProfile();
+    }
+
+    window.addEventListener("hashchange", handleRouting);
+
+    // INIT
+    autoLogin();
+    handleRouting();
 });
